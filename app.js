@@ -6,7 +6,8 @@
   var root = document.getElementById('pt-root');
   if (!root) return;
 
-  var state = { all: [], q: '', field: new Set(), tier: new Set(), now: false, channel: new Set(), lang: new Set(), sort: 'score', open: null,
+  var state = { all: [], q: '', group: new Set(), field: new Set(), tier: new Set(), now: false, channel: new Set(), lang: new Set(),
+                industry: new Set(), market: new Set(), tool: new Set(), toolsMore: false, sort: 'score', open: null,
                 ids: null, pick: false, picked: new Set(), isNew: false, keep: [] };   // isNew: cold-mail visitor (?from=new), keep: from/utm params kept in the URL
   var CONSULT_URL = 'https://www.pickdi.co.kr/consult';
   function consultUrl(place, id) {
@@ -17,6 +18,30 @@
     return CONSULT_URL + '?' + q.join('&');
   }   // ids: shortlist from ?ids=, pick: staff selection mode (?pick=1)
   var TIER_ORDER = { '신입': 1, '스탠다드': 2, '프로': 3 };
+  // 직군 → 세부 직무 (Settings J:L 과 같은 목록, 순서대로 표시)
+  var TAXONOMY = [
+    ['마케팅', ['인플루언서 시딩·섭외', '어필리에이트', '퍼포먼스 광고', 'SNS 콘텐츠·운영', '카피라이팅', '해외 영업·B2B']],
+    ['이커머스·운영', ['마켓플레이스 운영', 'CS', '데이터·리포팅']],
+    ['디자인', ['이커머스 그래픽 디자인', '브랜딩', 'UX/UI', '일러스트', '3D']],
+    ['영상', ['숏폼 편집', '광고 영상', '모션 그래픽', 'AI 영상']]
+  ];
+  var GROUP_OF = {};
+  TAXONOMY.forEach(function (g) { g[1].forEach(function (s) { GROUP_OF[s] = g[0]; }); });
+  function groupsOf(p) {
+    var g = list(p.field_tags).map(function (t) { return GROUP_OF[t]; }).filter(Boolean).concat(list(p.field_groups));
+    return g.filter(function (x, i) { return g.indexOf(x) === i; });
+  }
+  // 선택한 직군·세부 직무 → 실제로 찾을 세부 직무 목록 (직군만 고르면 그 직군 전체)
+  function fieldTargets() {
+    var t = new Set();
+    state.group.forEach(function (g) {
+      var subs = (TAXONOMY.filter(function (x) { return x[0] === g; })[0] || [g, []])[1];
+      var picked = subs.filter(function (s) { return state.field.has(s); });
+      (picked.length ? picked : subs).forEach(function (s) { t.add(s); });
+    });
+    state.field.forEach(function (s) { if (!state.group.has(GROUP_OF[s])) t.add(s); });
+    return t;
+  }
   // 티어별 월 서비스 이용료 (부가세 별도, 월 21일·168시간 기준)
   var TIER_PRICE = [['신입', '99만원'], ['스탠다드', '139만원'], ['프로', '189만원']];
 
@@ -62,13 +87,19 @@
     var q = state.q.trim().toLowerCase();
     var res = state.all.filter(function (p) {
       if (state.ids && state.ids.indexOf(p.member_id) < 0) return false;
-      if (state.field.size && !list(p.field_tags).some(function (f) { return state.field.has(f); })) return false;
+      if (state.group.size || state.field.size) {
+        var ft = fieldTargets();
+        if (!list(p.field_tags).some(function (f) { return ft.has(f); }) && !(state.group.size && !state.field.size && groupsOf(p).some(function (g) { return state.group.has(g); }))) return false;
+      }
+      if (state.industry.size && !list(p.client_industries).some(function (c) { return state.industry.has(c); })) return false;
+      if (state.market.size && !list(p.markets).some(function (c) { return state.market.has(c); })) return false;
+      if (state.tool.size && !list(p.tools).some(function (c) { return state.tool.has(c); })) return false;
       if (state.tier.size && !state.tier.has(p.tier)) return false;
       if (state.channel.size && !list(p.channels).some(function (c) { return state.channel.has(c); })) return false;
       if (state.lang.size && !list(p.work_languages).some(function (c) { return state.lang.has(c); })) return false;
       if (state.now && !isNow(p)) return false;
       if (q) {
-        var hay = [p.job_title, p.field_tags, p.career_summary, p.client_history, p.self_intro, p.past_tasks, p.key_achievements, p.tools, p.channels, p.client_industries, p.name_en].join(' ').toLowerCase();
+        var hay = [p.job_title, p.field_tags, p.field_groups, p.career_summary, p.client_history, p.self_intro, p.past_tasks, p.key_achievements, p.tools, p.channels, p.client_industries, p.markets, p.name_en].join(' ').toLowerCase();
         if (hay.indexOf(q) < 0) return false;
       }
       return true;
@@ -90,21 +121,54 @@
   }
 
   /* ---------- render ---------- */
-  function chipGroup(title, key, entries, set) {
-    if (!entries.length) return '';
-    return '<div class="pt-fgroup"><h3>' + esc(title) + '</h3><div class="pt-chips">' + entries.map(function (e) {
+  function chips(key, entries, set) {
+    return entries.map(function (e) {
       return '<button type="button" class="pt-chip" data-k="' + key + '" data-v="' + esc(e[0]) + '" aria-pressed="' + set.has(e[0]) + '">' +
         esc(e[0]) + '<span class="pt-n">' + e[1] + '</span></button>';
-    }).join('') + '</div></div>';
+    }).join('');
+  }
+  function chipGroup(title, key, entries, set, extra) {
+    if (!entries.length) return '';
+    return '<div class="pt-fgroup"><h3>' + esc(title) + '</h3><div class="pt-chips">' + chips(key, entries, set) + (extra || '') + '</div></div>';
+  }
+  // 분야: 직군을 고르면 그 아래에 세부 직무가 열림
+  function fieldGroup() {
+    var gm = {}, sm = {};
+    state.all.forEach(function (p) {
+      groupsOf(p).forEach(function (g) { gm[g] = (gm[g] || 0) + 1; });
+      list(p.field_tags).forEach(function (t) { sm[t] = (sm[t] || 0) + 1; });
+    });
+    var groups = TAXONOMY.map(function (g) { return g[0]; }).filter(function (g) { return gm[g]; });
+    Object.keys(gm).forEach(function (g) { if (groups.indexOf(g) < 0) groups.push(g); });
+    if (!groups.length) return chipGroup('분야', 'field', counts('field_tags', list), state.field);
+    var html = '<div class="pt-fgroup"><h3>분야</h3><div class="pt-chips">' + chips('group', groups.map(function (g) { return [g, gm[g]]; }), state.group) + '</div>';
+    groups.forEach(function (g) {
+      if (!state.group.has(g)) return;
+      var subs = ((TAXONOMY.filter(function (x) { return x[0] === g; })[0] || [g, []])[1]).filter(function (s) { return sm[s]; });
+      if (subs.length) html += '<div class="pt-subchips" aria-label="' + esc(g) + ' 세부 직무"><span class="pt-sub-l">' + esc(g) + '</span><div class="pt-chips">' + chips('field', subs.map(function (s) { return [s, sm[s]]; }), state.field) + '</div></div>';
+    });
+    return html + '</div>';
+  }
+  var TOOL_TOP = 10;
+  function toolGroup() {
+    var all = counts('tools', list);
+    if (!all.length) return '';
+    var shown = state.toolsMore ? all : all.slice(0, TOOL_TOP);
+    all.forEach(function (e) { if (state.tool.has(e[0]) && shown.indexOf(e) < 0) shown.push(e); });   // 고른 툴은 접혀 있어도 보이게
+    var more = all.length > TOOL_TOP ? '<button type="button" class="pt-chip pt-chip-more" data-k="toolsmore" aria-expanded="' + state.toolsMore + '">' + (state.toolsMore ? '접기' : '더보기 +' + (all.length - shown.length)) + '</button>' : '';
+    return chipGroup('툴', 'tool', shown, state.tool, more);
   }
 
   function render() {
     var res = filtered();
     var nowCount = state.all.filter(isNow).length;
-    var anyFilter = state.q || state.field.size || state.tier.size || state.channel.size || state.lang.size || state.now;
+    var anyFilter = state.q || activeCount();
     var filtersHtml =
-      '<input class="pt-search" id="pt-q" type="search" placeholder="직무, 툴, 채널로 검색" value="' + esc(state.q) + '" aria-label="검색">' +
-      chipGroup('분야', 'field', counts('field_tags', list), state.field) +
+      '<input class="pt-search" id="pt-q" type="search" placeholder="직무, 툴, 업종 등으로 검색" value="' + esc(state.q) + '" aria-label="검색">' +
+      fieldGroup() +
+      chipGroup('산업 경험', 'industry', counts('client_industries', list), state.industry) +
+      chipGroup('시장 경험', 'market', counts('markets', list), state.market) +
+      toolGroup() +
       chipGroup('등급', 'tier', counts('tier', function (v) { return v ? [v] : []; }).sort(function (a, b) { return (TIER_ORDER[a[0]] || 9) - (TIER_ORDER[b[0]] || 9); }), state.tier) +
       chipGroup('업무 가능 언어', 'lang', counts('work_languages', list).filter(function (x) { return x[0] !== '베트남어'; }), state.lang) +
       '<div class="pt-fgroup"><h3>업무 시작</h3><div class="pt-chips"><button type="button" class="pt-chip" data-k="now" aria-pressed="' + state.now + '">즉시 가능<span class="pt-n">' + nowCount + '</span></button></div></div>' +
@@ -149,7 +213,7 @@
     var q = [];
     if (state.ids) q.push('ids=' + state.ids.join(','));
     if (state.pick) q.push('pick=1');
-    [['field', state.field], ['tier', state.tier], ['lang', state.lang], ['channel', state.channel]].forEach(function (x) {
+    [['group', state.group], ['field', state.field], ['industry', state.industry], ['market', state.market], ['tool', state.tool], ['tier', state.tier], ['lang', state.lang], ['channel', state.channel]].forEach(function (x) {
       if (x[1].size) q.push(x[0] + '=' + encodeURIComponent(Array.from(x[1]).join(SEP)));
     });
     if (state.now) q.push('now=1');
@@ -165,7 +229,7 @@
     if (p.ids) state.ids = p.ids.toUpperCase().split(/[,\s]+/).filter(function (x) { return /^MEM_/.test(x); });
     if (state.ids && !state.ids.length) state.ids = null;
     state.pick = p.pick === '1';
-    ['field', 'tier', 'lang', 'channel'].forEach(function (k) { if (p[k]) p[k].split(SEP).forEach(function (v) { if (v) state[k].add(v); }); });
+    ['group', 'field', 'industry', 'market', 'tool', 'tier', 'lang', 'channel'].forEach(function (k) { if (p[k]) p[k].split(SEP).forEach(function (v) { if (v) state[k].add(v); }); });
     state.now = p.now === '1';
     if (p.q) state.q = p.q;
     if (/^(score|recent|avail|exp|pickdi|tier)$/.test(p.sort || '')) state.sort = p.sort;
@@ -214,10 +278,10 @@
     }
   }
   function opt(v, label) { return '<option value="' + v + '"' + (state.sort === v ? ' selected' : '') + '>' + label + '</option>'; }
-  function activeCount() { return state.field.size + state.tier.size + state.channel.size + state.lang.size + (state.now ? 1 : 0); }
+  function activeCount() { return state.group.size + state.field.size + state.industry.size + state.market.size + state.tool.size + state.tier.size + state.channel.size + state.lang.size + (state.now ? 1 : 0); }
   function mobileWrap(html) {
     return window.matchMedia('(max-width: 860px)').matches
-      ? '<details' + (state.mobileOpen ? ' open' : '') + ' id="pt-fdetails"><summary><span class="pt-sum-l"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>필터' + (activeCount() ? ' <b class="pt-sum-n">' + activeCount() + '</b>' : '') + '</span><span class="pt-sum-r"><span class="pt-sum-closed">분야·등급·언어 선택</span><span class="pt-sum-open">접기</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></span></summary><div style="display:flex;flex-direction:column;gap:18px;margin-top:14px">' + html + '</div></details>'
+      ? '<details' + (state.mobileOpen ? ' open' : '') + ' id="pt-fdetails"><summary><span class="pt-sum-l"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>필터' + (activeCount() ? ' <b class="pt-sum-n">' + activeCount() + '</b>' : '') + '</span><span class="pt-sum-r"><span class="pt-sum-closed">분야·산업·툴 선택</span><span class="pt-sum-open">접기</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></span></summary><div style="display:flex;flex-direction:column;gap:18px;margin-top:14px">' + html + '</div></details>'
       : html;
   }
 
@@ -235,6 +299,16 @@
     return pickdi.concat(lines(p.career_summary).map(function (s) { return String(s).replace(/^[\s·•\-–]+/, ''); }).filter(Boolean));
   }
   function langs(v) { return list(v).join(', '); }
+  // 카드용 주요 업무 3줄: 검색어가 들어간 줄 먼저, 이전 경력 줄은 뒤로
+  function taskLines(p) {
+    var q = state.q.trim().toLowerCase();
+    var l = lines(p.past_tasks).map(function (x, i) {
+      var prev = /^\(이전 경력\)/.test(x);
+      return { t: x, k: (q && x.toLowerCase().indexOf(q) >= 0 ? 0 : 2) + (prev ? 1 : 0), i: i };
+    });
+    l.sort(function (a, b) { return a.k - b.k || a.i - b.i; });
+    return l.slice(0, 3).map(function (x) { return x.t; });
+  }
   // 인재 정보 마지막 업데이트일 (Profiles Z열, 없으면 상태 변경일)
   function updatedOn(p) {
     var d = String(p.availability_confirmed_on || p.last_updated || '').slice(0, 10);
@@ -256,14 +330,14 @@
     var tags = list(p.field_tags).map(function (t) { return '<span class="pt-tag pt-tag-strong">' + esc(t) + '</span>'; }).join('') +
       list(p.channels).slice(0, 4).map(function (t) { return '<span class="pt-tag">' + esc(t) + '</span>'; }).join('');
     var exp = [num(p.total_experience) ? '총 ' + p.total_experience + '년' : '', months(p)].filter(Boolean).join(' · ');
-    var career = careerLines(p).slice(0, 3);
+    var tasks = taskLines(p);
     var facts =
       '<div class="pt-facts-row">' +
         (exp ? '<div><dt>경력</dt><dd>' + esc(exp) + '</dd></div>' : '') +
         '<div><dt>업무 가능 언어</dt><dd>' + (langs(p.work_languages) ? esc(langs(p.work_languages)) : '베트남어') + '</dd></div>' +
         '<div><dt>회화 가능 언어</dt><dd>' + (langs(p.speaking_languages) ? esc(langs(p.speaking_languages)) : '베트남어') + '</dd></div>' +
       '</div>' +
-      (career.length ? '<div class="pt-career"><dt>주요 경력</dt><dd><ul>' + career.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join('') + '</ul></dd></div>' : '');
+      (tasks.length ? '<div class="pt-career"><dt>주요 업무</dt><dd><ul>' + tasks.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join('') + '</ul></dd></div>' : '');
     return '<button type="button" class="pt-row" data-open="' + esc(p.member_id) + '">' +
       '<div class="pt-row-top"><div class="pt-row-head"><p class="pt-row-title">' + esc(p.job_title) + '</p>' + tierBadge(p) + '</div>' + availBadge(p) + '</div>' +
       '<span class="pt-row-name">' + esc(p.name_en) + (p.name_vn ? ' · ' + esc(p.name_vn) : '') + '</span>' + '<div class="pt-row-sub">' + stars(p) + '</div>' +
@@ -313,7 +387,7 @@
       ['등급', p.tier], ['업무 시작', p.availability_label, updatedOn(p) ? updatedOn(p) + ' 업데이트' : ''],
       ['총 경력', num(p.total_experience) ? p.total_experience + '년' : ''], ['픽디 협업', months(p).replace('픽디 ', '')],
       ['업무 가능 언어', langs(p.work_languages) || '베트남어'], ['회화 가능 언어', langs(p.speaking_languages) || '베트남어'],
-      ['툴', p.tools], ['채널 경험', p.channels], ['산업 경험', p.client_industries]
+      ['툴', p.tools], ['채널 경험', p.channels], ['산업 경험', p.client_industries], ['시장 경험', p.markets]
     ].filter(function (x) { return x[1]; }).map(function (x) { return '<div><dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + (x[2] ? ' <small class="pt-kv-sub">' + esc(x[2]) + '</small>' : '') + '</dd></div>'; }).join('');
     var files = file(p.cv_url, '이력서 보기', '개인 연락처는 가려져 있습니다', 'cv') +
       file(p.portfolio_url, '포트폴리오', '', 'portfolio') +
@@ -387,8 +461,13 @@
     var k = t.dataset.k, v = t.dataset.v;
     var d = root.querySelector('#pt-fdetails'); state.mobileOpen = d ? d.open : false;
     track('filter_use', { filter_type: k, filter_value: v || '' });
-    if (k === 'reset') { state.q = ''; state.field.clear(); state.tier.clear(); state.channel.clear(); state.lang.clear(); state.now = false; }
+    if (k === 'reset') { state.q = ''; ['group', 'field', 'industry', 'market', 'tool', 'tier', 'channel', 'lang'].forEach(function (x) { state[x].clear(); }); state.now = false; }
     else if (k === 'now') state.now = !state.now;
+    else if (k === 'toolsmore') state.toolsMore = !state.toolsMore;
+    else if (k === 'group' && state.group.has(v)) {   // 직군을 끄면 그 아래 세부 직무 선택도 해제
+      state.group.delete(v);
+      ((TAXONOMY.filter(function (x) { return x[0] === v; })[0] || [v, []])[1]).forEach(function (s) { state.field.delete(s); });
+    }
     else { var set = state[k]; set.has(v) ? set.delete(v) : set.add(v); }
     render();
   });

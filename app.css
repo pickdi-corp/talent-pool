@@ -65,6 +65,11 @@
 #pt-root .pt-chip:hover { border-color: var(--pt-ink-3); }
 #pt-root .pt-chip[aria-pressed="true"] { background: var(--pt-ink); border-color: var(--pt-ink); color: var(--pt-surface); }
 #pt-root .pt-chip .pt-n { color: inherit; opacity: .6; margin-left: 4px; font-variant-numeric: tabular-nums; }
+#pt-root .pt-subchips { margin: 10px 0 0; padding: 10px 0 0 12px; border-left: 2px solid var(--pt-line); }
+#pt-root .pt-subchips + .pt-subchips { margin-top: 6px; }
+#pt-root .pt-sub-l { display: block; font-size: 12px; font-weight: 600; color: var(--pt-ink-3); margin: 0 0 6px; }
+#pt-root .pt-subchips .pt-chip { font-size: 12.5px; padding: 4px 10px; }
+#pt-root .pt-chip-more { border-style: dashed; color: var(--pt-ink-3); }
 #pt-root .pt-reset { align-self: flex-start; background: none; border: 0; padding: 0; color: var(--pt-accent); font-size: 13px; cursor: pointer; }
 @media (max-width: 860px) {
   #pt-root .pt-filters details { border: 1px solid var(--pt-line); border-radius: var(--pt-radius); background: var(--pt-surface); padding: 12px 14px; }
