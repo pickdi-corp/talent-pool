@@ -56,8 +56,11 @@
 @media (max-width: 860px) { #pt-root .pt-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* Filters */
-#pt-root .pt-filters { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 20px; }
-@media (max-width: 860px) { #pt-root .pt-filters { position: static; } }
+#pt-root .pt-filters { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 20px;
+  max-height: calc(100vh - 32px); overflow-y: auto; overscroll-behavior: contain; padding-right: 8px; scrollbar-width: thin; }
+#pt-root .pt-filters::-webkit-scrollbar { width: 6px; }
+#pt-root .pt-filters::-webkit-scrollbar-thumb { background: var(--pt-line); border-radius: 3px; }
+@media (max-width: 860px) { #pt-root .pt-filters { position: static; max-height: none; overflow: visible; padding-right: 0; } }
 #pt-root .pt-search { width: 100%; padding: 10px 12px; border: 1px solid var(--pt-line); border-radius: 8px; background: var(--pt-surface); color: var(--pt-ink); font: inherit; }
 #pt-root .pt-fgroup h3 { font-size: 12px; font-weight: 700; color: var(--pt-ink-3); letter-spacing: .04em; margin: 0 0 8px; }
 #pt-root .pt-chips { display: flex; flex-wrap: wrap; gap: 6px; }
