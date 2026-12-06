@@ -47,6 +47,57 @@
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function list(s) { return String(s || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean); }
+  // 툴 필터: 같은 회사의 변형·비슷한 툴은 하나의 칩으로 합침 (상세 화면에는 원래 툴 이름을 그대로 표시)
+  var TOOL_GROUPS = [
+    ['Meta 애드', ['Meta Ads', 'Meta Ads Manager', 'Meta Business Suite', 'Facebook Ads', 'Facebook Ads Manager']],
+    ['Google 애드', ['Google Ads', 'DV360', 'Display & Video 360']],
+    ['TikTok 애드', ['TikTok Ads', 'TikTok Ads Manager']],
+    ['TikTok Shop', ['TikTok Shop', 'TikTok Shop Seller Center', 'TikTok Seller Center', 'TikTok Shop Affiliate Center', 'TikTok Affiliate Center', 'TikTok Creator Marketplace']],
+    ['틱톡샵 분석·아웃리치', ['FastMoss', 'Kalodata', 'Euka', 'Cruva']],
+    ['인플루언서 발굴', ['Upfluence', 'Exolyt', 'SeekSocial', 'Nox Influencer', 'Modash', 'HypeAuditor']],
+    ['Shopee', ['Shopee', 'Shopee Seller Center', 'Shopee Seller Centre', 'Shopee Ads']],
+    ['Amazon', ['Amazon', 'Amazon Seller Central', 'Amazon Attribution', 'Amazon Ads']],
+    ['Shopify', ['Shopify', 'Shopify Analytics']],
+    ['멀티채널 커머스 운영', ['Haravan', 'Omisell', 'Powersell', 'SOTA', 'Sapo']],
+    ['Google Analytics', ['Google Analytics', 'GA4', 'Google Tag Manager', 'Histats']],
+    ['BI·대시보드', ['Power BI', 'Looker Studio', 'Google Data Studio', 'Metabase', 'Tableau']],
+    ['Excel·Google Sheets', ['Excel', 'Microsoft Excel', 'Google Sheets']],
+    ['MS Office', ['MS Office', 'Microsoft Office', 'Microsoft 365', 'Word', 'Microsoft Word', 'PowerPoint', 'Microsoft PowerPoint']],
+    ['Google Workspace', ['Google Workspace', 'Google Drive', 'Gmail', 'Google Docs', 'Google Slides']],
+    ['ChatGPT·Claude·Gemini', ['ChatGPT', 'Claude', 'Gemini', 'Google Gemini', 'Grok', 'Perplexity', 'Copilot']],
+    ['AI 영상·이미지 생성', ['Kling', 'Dreamina', 'Google Flow', 'Google Veo', 'Veo', 'Seedance', 'Wan', 'Higgsfield', 'Flux', 'Nano Banana', 'ComfyUI', 'Qwen', 'Midjourney', 'Runway', 'Hailuo', 'Sora', 'Leonardo']],
+    ['보이스·음악', ['ElevenLabs', 'Supertone', 'Typecast', 'Speechify', 'Suno', 'Epidemic Sound', 'Artlist']],
+    ['Premiere Pro·Final Cut', ['Premiere Pro', 'Adobe Premiere Pro', 'Final Cut Pro', 'DaVinci Resolve', 'Camtasia']],
+    ['Photoshop·Lightroom', ['Photoshop', 'Adobe Photoshop', 'Lightroom', 'Adobe Lightroom']],
+    ['After Effects', ['After Effects', 'Adobe After Effects']],
+    ['Illustrator·InDesign', ['Illustrator', 'Adobe Illustrator', 'InDesign', 'Adobe InDesign']],
+    ['CapCut', ['CapCut', 'VITA']],
+    ['3D (Blender·C4D)', ['Blender', 'Cinema 4D', 'C4D', 'SketchUp', '3ds Max', 'Maya']],
+    ['이메일 마케팅', ['Klaviyo', 'MailerLite', 'Mailchimp']],
+    ['SEO', ['Ahrefs', 'SEMrush']],
+    ['협업·업무 툴', ['Notion', 'Slack', 'Asana', 'Jira', 'Airtable', 'Trello', 'ClickUp', 'Pipedrive', 'Tally Form', 'Zalo']],
+    ['자동화 (n8n 등)', ['n8n', 'Zapier', 'Make', 'PhantomBuster', 'OpenClaw']]
+  ];
+  var TOOL_KEY = {}, TOOL_MEMBERS = {};
+  function toolNorm(s) { return String(s || '').toLowerCase().replace(/[\s._-]+/g, ''); }
+  TOOL_GROUPS.forEach(function (g) {
+    TOOL_KEY[toolNorm(g[0])] = g[0];
+    g[1].forEach(function (t) { TOOL_KEY[toolNorm(t)] = g[0]; });
+  });
+  function toolCanon(t) { return TOOL_KEY[toolNorm(t)] || t; }
+  // 사람 1명의 툴 → 합친 칩 이름 (중복 제거)
+  function toolsOf(p) {
+    var out = [];
+    list(p.tools).forEach(function (t) { var c = toolCanon(t); if (out.indexOf(c) < 0) out.push(c); });
+    return out;
+  }
+  function indexTools(all) {
+    TOOL_MEMBERS = {};
+    all.forEach(function (p) {
+      p._tools = toolsOf(p);
+      list(p.tools).forEach(function (t) { var c = toolCanon(t); (TOOL_MEMBERS[c] = TOOL_MEMBERS[c] || []); if (TOOL_MEMBERS[c].indexOf(t) < 0) TOOL_MEMBERS[c].push(t); });
+    });
+  }
   function lines(s) { return String(s || '').split('\n').map(function (x) { return x.replace(/^\s*[-•]\s*/, '').trim(); }).filter(Boolean); }
   function num(s) { var n = parseFloat(s); return isNaN(n) ? null : n; }
   function safeUrl(u) { u = String(u || '').trim(); return /^https?:\/\//i.test(u) ? u : ''; }
@@ -93,13 +144,13 @@
       }
       if (state.industry.size && !list(p.client_industries).some(function (c) { return state.industry.has(c); })) return false;
       if (state.market.size && !list(p.markets).some(function (c) { return state.market.has(c); })) return false;
-      if (state.tool.size && !list(p.tools).some(function (c) { return state.tool.has(c); })) return false;
+      if (state.tool.size && !(p._tools || toolsOf(p)).some(function (c) { return state.tool.has(c); })) return false;
       if (state.tier.size && !state.tier.has(p.tier)) return false;
       if (state.channel.size && !list(p.channels).some(function (c) { return state.channel.has(c); })) return false;
       if (state.lang.size && !list(p.work_languages).some(function (c) { return state.lang.has(c); })) return false;
       if (state.now && !isNow(p)) return false;
       if (q) {
-        var hay = [p.job_title, p.field_tags, p.field_groups, p.career_summary, p.client_history, p.self_intro, p.past_tasks, p.key_achievements, p.tools, p.channels, p.client_industries, p.markets, p.name_en].join(' ').toLowerCase();
+        var hay = [p.job_title, p.field_tags, p.field_groups, p.career_summary, p.client_history, p.self_intro, p.past_tasks, p.key_achievements, p.tools, (p._tools || []).join(' '), p.channels, p.client_industries, p.markets, p.name_en].join(' ').toLowerCase();
         if (hay.indexOf(q) < 0) return false;
       }
       return true;
@@ -123,7 +174,7 @@
   /* ---------- render ---------- */
   function chips(key, entries, set) {
     return entries.map(function (e) {
-      return '<button type="button" class="pt-chip" data-k="' + key + '" data-v="' + esc(e[0]) + '" aria-pressed="' + set.has(e[0]) + '">' +
+      return '<button type="button" class="pt-chip" data-k="' + key + '" data-v="' + esc(e[0]) + '" aria-pressed="' + set.has(e[0]) + '"' + (e[2] ? ' title="' + esc(e[2]) + '"' : '') + '>' +
         esc(e[0]) + '<span class="pt-n">' + e[1] + '</span></button>';
     }).join('');
   }
@@ -151,7 +202,12 @@
   }
   var TOOL_TOP = 10;
   function toolGroup() {
-    var all = counts('tools', list);
+    var m = {};
+    state.all.forEach(function (p) { (p._tools || toolsOf(p)).forEach(function (t) { m[t] = (m[t] || 0) + 1; }); });
+    var all = Object.keys(m).sort(function (a, b) { return m[b] - m[a] || a.localeCompare(b, 'ko'); }).map(function (k) {
+      var mem = TOOL_MEMBERS[k] || [];
+      return [k, m[k], mem.length > 1 || (mem.length === 1 && mem[0] !== k) ? mem.join(', ') : ''];
+    });
     if (!all.length) return '';
     var shown = state.toolsMore ? all : all.slice(0, TOOL_TOP);
     all.forEach(function (e) { if (state.tool.has(e[0]) && shown.indexOf(e) < 0) shown.push(e); });   // 고른 툴은 접혀 있어도 보이게
@@ -165,14 +221,14 @@
     var anyFilter = state.q || activeCount();
     var filtersHtml =
       '<input class="pt-search" id="pt-q" type="search" placeholder="직무, 툴, 업종 등으로 검색" value="' + esc(state.q) + '" aria-label="검색">' +
+      '<div class="pt-fgroup"><h3>업무 시작</h3><div class="pt-chips"><button type="button" class="pt-chip" data-k="now" aria-pressed="' + state.now + '">즉시 가능<span class="pt-n">' + nowCount + '</span></button></div></div>' +
+      chipGroup('등급', 'tier', counts('tier', function (v) { return v ? [v] : []; }).sort(function (a, b) { return (TIER_ORDER[a[0]] || 9) - (TIER_ORDER[b[0]] || 9); }), state.tier) +
+      chipGroup('업무 가능 언어', 'lang', counts('work_languages', list).filter(function (x) { return x[0] !== '베트남어'; }), state.lang) +
       fieldGroup() +
       chipGroup('산업 경험', 'industry', counts('client_industries', list), state.industry) +
       chipGroup('시장 경험', 'market', counts('markets', list), state.market) +
-      toolGroup() +
-      chipGroup('등급', 'tier', counts('tier', function (v) { return v ? [v] : []; }).sort(function (a, b) { return (TIER_ORDER[a[0]] || 9) - (TIER_ORDER[b[0]] || 9); }), state.tier) +
-      chipGroup('업무 가능 언어', 'lang', counts('work_languages', list).filter(function (x) { return x[0] !== '베트남어'; }), state.lang) +
-      '<div class="pt-fgroup"><h3>업무 시작</h3><div class="pt-chips"><button type="button" class="pt-chip" data-k="now" aria-pressed="' + state.now + '">즉시 가능<span class="pt-n">' + nowCount + '</span></button></div></div>' +
       chipGroup('채널 경험', 'channel', counts('channels', list), state.channel) +
+      toolGroup() +
       (anyFilter ? '<button type="button" class="pt-reset" data-k="reset">필터 초기화</button>' : '');
 
     var rows = res.length ? res.map(function (p) { return state.pick ? pickWrap(p) : rowHtml(p); }).join('') :
@@ -229,7 +285,7 @@
     if (p.ids) state.ids = p.ids.toUpperCase().split(/[,\s]+/).filter(function (x) { return /^MEM_/.test(x); });
     if (state.ids && !state.ids.length) state.ids = null;
     state.pick = p.pick === '1';
-    ['group', 'field', 'industry', 'market', 'tool', 'tier', 'lang', 'channel'].forEach(function (k) { if (p[k]) p[k].split(SEP).forEach(function (v) { if (v) state[k].add(v); }); });
+    ['group', 'field', 'industry', 'market', 'tool', 'tier', 'lang', 'channel'].forEach(function (k) { if (p[k]) p[k].split(SEP).forEach(function (v) { if (v) state[k].add(k === 'tool' ? toolCanon(v) : v); }); });
     state.now = p.now === '1';
     if (p.q) state.q = p.q;
     if (/^(score|recent|avail|exp|pickdi|tier)$/.test(p.sort || '')) state.sort = p.sort;
@@ -511,6 +567,7 @@
     if (sig === lastSig) return;
     lastSig = sig;
     state.all = json.profiles;
+    indexTools(state.all);
     if (!started) {
       started = true;
       readUrl();
