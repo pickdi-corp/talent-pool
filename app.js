@@ -560,7 +560,7 @@
       '<section><div class="pt-list">' + card + card + card + card + '</div></section></div></div>';
   }
 
-  var started = false, lastSig = '';
+  var started = false, lastSig = '', pendingOpen = null;
   function apply(json, fresh) {
     if (!json) return;
     var sig = JSON.stringify(json.profiles);
@@ -575,9 +575,14 @@
       var fromQuery = (location.search.match(/[?&]id=([^&]+)/) || [])[1];
       var id = fromQuery ? decodeURIComponent(fromQuery).toUpperCase() : (location.hash ? idFromSlug(location.hash) : null);
       if (id && state.all.some(function (p) { return p.member_id === id; })) { state.open = id; track('view_profile', Object.assign(profileParams(id), { source: 'direct_link' })); }
+      else if (id) pendingOpen = id;   // not in the cached/snapshot copy yet: open it when the live data arrives
       track('talent_list_loaded', { profile_count: state.all.length });
-    } else if (state.open && !state.all.some(function (p) { return p.member_id === state.open; })) {
-      state.open = null;
+    } else {
+      if (pendingOpen && state.all.some(function (p) { return p.member_id === pendingOpen; })) {
+        state.open = pendingOpen; track('view_profile', Object.assign(profileParams(pendingOpen), { source: 'direct_link' }));
+        pendingOpen = null;
+      }
+      if (state.open && !state.all.some(function (p) { return p.member_id === state.open; })) state.open = null;
     }
     var y = window.scrollY;
     render();
